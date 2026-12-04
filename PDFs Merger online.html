@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Merger</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#f7f7f5;--card:#fff;--text:#1d1d1b;--muted:#6b6b66;--line:#d6d6cf;--accent:#2f6fed;--accent-text:#fff;--err:#c0392b}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#201f1e;--text:#ecebe8;--muted:#9a9993;--line:#3d3c39;--accent:#6b9bff;--accent-text:#0b1020;--err:#ff7b6b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:26px;margin:0 0 4px}
+p.sub{color:var(--muted);margin:0 0 24px}
+#drop{border:2px dashed var(--line);border-radius:14px;background:var(--card);padding:36px 20px;text-align:center;cursor:pointer;transition:border-color .15s}
+#drop.over{border-color:var(--accent)}
+#drop strong{display:block;font-size:18px}
+#drop span{color:var(--muted);font-size:14px}
+ol{list-style:none;padding:0;margin:20px 0 0}
+li{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+li .n{color:var(--muted);width:22px;text-align:right;font-variant-numeric:tabular-nums}
+li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li small{color:var(--muted)}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:8px;padding:4px 10px}
+button:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:10px;align-items:center;margin-top:20px;flex-wrap:wrap}
+input[type=text]{font:inherit;flex:1;min-width:140px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)}
+#merge{background:var(--accent);color:var(--accent-text);border-color:var(--accent);padding:9px 20px;font-weight:600}
+#msg{margin-top:14px;min-height:24px}
+#msg.err{color:var(--err)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>PDF Merger</h1>
+  <p class="sub">Drop your PDFs below. Everything stays on your computer.</p>
+
+  <div id="drop" tabindex="0">
+    <strong>Drag PDFs here</strong>
+    <span>or click to choose files</span>
+  </div>
+  <input id="picker" type="file" accept="application/pdf,.pdf" multiple class="hide">
+
+  <ol id="list"></ol>
+
+  <div id="actions" class="row hide">
+    <input id="outname" type="text" value="merged.pdf" aria-label="Output file name">
+    <button id="clear">Clear</button>
+    <button id="merge">Merge PDFs</button>
+  </div>
+  <div id="msg" role="status"></div>
+</main>
+
+<script>
+let items = [];
+const $ = id => document.getElementById(id);
+const drop = $('drop'), picker = $('picker'), list = $('list'), msg = $('msg');
+
+function sortKey(name){
+  const m = name.match(/^([A-Za-z])_/);
+  return m ? m[1].toUpperCase() : '~';
+}
+function sortItems(){
+  items.sort((a, b) => {
+    const ka = sortKey(a.file.name), kb = sortKey(b.file.name);
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    return a.file.name.localeCompare(b.file.name, undefined, {numeric: true, sensitivity: 'base'});
+  });
+}
+function say(text, isErr){ msg.textContent = text; msg.className = isErr ? 'err' : ''; }
+
+function addFiles(fileList){
+  const pdfs = [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+  if (!pdfs.length){ say('Please add PDF files only.', true); return; }
+  pdfs.forEach(f => items.push({file: f}));
+  sortItems(); render(); say('');
+}
+
+function render(){
+  list.textContent = '';
+  items.forEach((it, i) => {
+    const li = document.createElement('li');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = it.file.name; name.title = it.file.name;
+    const size = document.createElement('small'); size.textContent = (it.file.size / 1024 < 1024) ? Math.round(it.file.size / 1024) + ' KB' : (it.file.size / 1048576).toFixed(1) + ' MB';
+    const up = btn('↑', () => move(i, -1), i === 0, 'Move up');
+    const dn = btn('↓', () => move(i, 1), i === items.length - 1, 'Move down');
+    const rm = btn('✕', () => { items.splice(i, 1); render(); }, false, 'Remove');
+    li.append(n, name, size, up, dn, rm);
+    list.append(li);
+  });
+  $('actions').classList.toggle('hide', !items.length);
+}
+function btn(label, fn, disabled, title){
+  const b = document.createElement('button');
+  b.textContent = label; b.disabled = disabled; b.title = title; b.setAttribute('aria-label', title);
+  b.onclick = fn; return b;
+}
+function move(i, d){
+  const j = i + d;
+  [items[i], items[j]] = [items[j], items[i]];
+  render();
+}
+
+drop.onclick = () => picker.click();
+drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') picker.click(); };
+picker.onchange = () => { addFiles(picker.files); picker.value = ''; };
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+$('clear').onclick = () => { items = []; render(); say(''); };
+
+$('merge').onclick = async () => {
+  if (!window.PDFLib){ say('The PDF library could not load. Check your internet connection and reload.', true); return; }
+  if (items.length < 2){ say('Add at least two PDFs to merge.', true); return; }
+  const b = $('merge'); b.disabled = true; say('Merging…');
+  let current = '';
+  try {
+    const out = await PDFLib.PDFDocument.create();
+    for (const it of items){
+      current = it.file.name;
+      const src = await PDFLib.PDFDocument.load(await it.file.arrayBuffer(), {ignoreEncryption: true});
+      const pages = await out.copyPages(src, src.getPageIndices());
+      pages.forEach(p => out.addPage(p));
+    }
+    const bytes = await out.save();
+    let fname = ($('outname').value.trim() || 'merged.pdf').replace(/[\\/:*?"<>|]/g, '_');
+    if (!/\.pdf$/i.test(fname)) fname += '.pdf';
+    const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
+    const a = document.createElement('a'); a.href = url; a.download = fname; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    say('Done: ' + out.getPageCount() + ' pages saved as ' + fname);
+  } catch (err){
+    say('Could not read “' + current + '”. It may be damaged or password-protected.', true);
+  } finally { b.disabled = false; }
+};
+</script>
+</body>
+</html>
